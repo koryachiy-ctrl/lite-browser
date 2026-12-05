@@ -12,16 +12,33 @@ import java.net.URL
 object GeminiHelper {
     private const val PREF = "miuix_browser_prefs"
     private const val KEY_API = "gemini_api_key"
+    private const val KEY_MODEL = "gemini_model"
     private const val KEY_AUTO_TRANSLATE = "auto_translate"
+    private const val KEY_THEME_IDX = "theme_idx"
+    private const val KEY_ACCENT_IDX = "accent_idx"
+
+    val MODELS = listOf(
+        "gemini-2.5-flash" to "Gemini 2.5 Flash (Быстрая)",
+        "gemini-2.5-pro" to "Gemini 2.5 Pro (Умная)",
+        "gemini-2.0-flash" to "Gemini 2.0 Flash",
+        "gemini-1.5-flash" to "Gemini 1.5 Flash"
+    )
 
     fun getApiKey(context: Context): String =
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_API, "") ?: ""
 
     fun saveApiKey(context: Context, key: String) {
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_API, key.trim())
-            .apply()
+            .edit().putString(KEY_API, key.trim()).apply()
+    }
+
+    fun getModel(context: Context): String =
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .getString(KEY_MODEL, "gemini-2.5-flash") ?: "gemini-2.5-flash"
+
+    fun setModel(context: Context, model: String) {
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit().putString(KEY_MODEL, model).apply()
     }
 
     fun getAutoTranslate(context: Context): Boolean =
@@ -29,22 +46,38 @@ object GeminiHelper {
 
     fun setAutoTranslate(context: Context, value: Boolean) {
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_AUTO_TRANSLATE, value)
-            .apply()
+            .edit().putBoolean(KEY_AUTO_TRANSLATE, value).apply()
+    }
+
+    fun getThemeIndex(context: Context): Int =
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt(KEY_THEME_IDX, 0)
+
+    fun setThemeIndex(context: Context, idx: Int) {
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit().putInt(KEY_THEME_IDX, idx).apply()
+    }
+
+    fun getAccentIndex(context: Context): Int =
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getInt(KEY_ACCENT_IDX, 0)
+
+    fun setAccentIndex(context: Context, idx: Int) {
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit().putInt(KEY_ACCENT_IDX, idx).apply()
     }
 
     fun askGemini(
+        context: Context,
         apiKey: String,
         prompt: String,
         onResult: (Result<String>) -> Unit
     ) {
+        val modelId = getModel(context)
         val mainHandler = Handler(Looper.getMainLooper())
         Thread {
             try {
                 val url = URL(
                     "https://generativelanguage.googleapis.com/v1beta/models/" +
-                        "gemini-2.5-flash:generateContent?key=${apiKey.trim()}"
+                        "$modelId:generateContent?key=${apiKey.trim()}"
                 )
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
