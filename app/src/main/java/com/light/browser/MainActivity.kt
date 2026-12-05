@@ -17,7 +17,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -70,7 +69,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private val MiuixBlack = Color(0xFF000000)
-private val MiuixCard = Color(0xFF1C1C1E)
+private val MiuixCard = Color(0xEE1C1C1E)
 private val MiuixPill = Color(0xFF2C2C2E)
 private val MiuixBlue = Color(0xFF3482FF)
 private val MiuixBorder = Color(0xFF2E2E32)
@@ -133,16 +132,6 @@ fun MiuixBrowserScreen() {
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var defaultUa by remember { mutableStateOf("") }
     var showGeminiSheet by remember { mutableStateOf(false) }
-
-    val quickSites = remember {
-        listOf(
-            "Google" to "https://www.google.com",
-            "YouTube" to "https://m.youtube.com",
-            "4PDA" to "https://4pda.to",
-            "GitHub" to "https://github.com",
-            "Wikipedia" to "https://ru.wikipedia.org"
-        )
-    }
 
     fun navigateTo(raw: String) {
         val trimmed = raw.trim()
@@ -242,335 +231,297 @@ fun MiuixBrowserScreen() {
         webViewRef?.goBack()
     }
 
-    Scaffold(
-        containerColor = MiuixBlack,
-        topBar = {
-            // Top HyperIsland-style URL Pill + Quick Sites Pill Row
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MiuixBlack)
-                    .statusBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                // Top URL / Mode Pill
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(MiuixCard)
-                            .border(1.dp, MiuixBorder, RoundedCornerShape(999.dp))
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = extractDomain(urlText),
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 180.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (isDesktopMode) MiuixBlue else MiuixPill)
-                                .clickable {
-                                    isDesktopMode = !isDesktopMode
-                                    webViewRef?.settings?.userAgentString =
-                                        if (isDesktopMode) DESKTOP_UA else defaultUa
-                                    webViewRef?.reload()
-                                    Toast.makeText(
-                                        context,
-                                        if (isDesktopMode) "Режим ПК включён" else "Мобильный режим",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isDesktopMode) Icons.Rounded.Computer else Icons.Rounded.PhoneAndroid,
-                                    contentDescription = "Режим ПК",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(13.dp)
+    // Full-screen WebView with pure black top pill and floating bottom pill (no black side/top/bottom bars)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MiuixBlack)
+    ) {
+        // 1. Full-bleed WebView page
+        AndroidView(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding(),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    defaultUa = settings.userAgentString
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.databaseEnabled = true
+                    settings.cacheMode = WebSettings.LOAD_DEFAULT
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldInterceptRequest(
+                            view: WebView?,
+                            request: WebResourceRequest?
+                        ): WebResourceResponse? {
+                            if (isBlockedHost(request?.url?.host)) {
+                                return WebResourceResponse(
+                                    "text/plain",
+                                    "utf-8",
+                                    ByteArrayInputStream(ByteArray(0))
                                 )
-                                Text(
-                                    text = if (isDesktopMode) "ПК" else "Моб",
-                                    color = Color.White,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                            }
+                            return super.shouldInterceptRequest(view, request)
+                        }
+
+                        override fun shouldOverrideUrlLoading(
+                            view: WebView?,
+                            request: WebResourceRequest?
+                        ): Boolean = false
+
+                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                            if (url != null) urlText = url
+                            canGoBack = view?.canGoBack() == true
+                        }
+
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            canGoBack = view?.canGoBack() == true
+                            if (autoTranslate) {
+                                translateCurrentPage()
                             }
                         }
                     }
-                }
 
-                // Quick Sites Pill Strip
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    quickSites.forEach { (label, siteUrl) ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(MiuixCard)
-                                .border(1.dp, MiuixBorder, RoundedCornerShape(999.dp))
-                                .clickable { navigateTo(siteUrl) }
-                                .padding(horizontal = 12.dp, vertical = 5.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                color = Color(0xFFD0D4DC),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium
-                            )
+                    webChromeClient = object : WebChromeClient() {
+                        override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                            progress = newProgress
                         }
                     }
-                }
 
-                if (progress in 1..99) {
-                    LinearProgressIndicator(
-                        progress = { progress / 100f },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .clip(RoundedCornerShape(1.dp)),
-                        color = MiuixBlue,
-                        trackColor = MiuixCard
-                    )
+                    loadUrl(urlText)
+                    webViewRef = this
                 }
             }
-        },
-        bottomBar = {
-            // Miuix Bottom Card with Pill Search Bar + Gemini in bottom-left
+        )
+
+        // 2. Top Pure-Black URL + PC Mode Pill (no quick links, no black bar)
+        Column(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MiuixBlack)
+                    .border(1.dp, MiuixBorder, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 14.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = extractDomain(urlText),
+                    color = Color.White,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 180.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (isDesktopMode) MiuixBlue else MiuixPill)
+                        .clickable {
+                            isDesktopMode = !isDesktopMode
+                            webViewRef?.settings?.userAgentString =
+                                if (isDesktopMode) DESKTOP_UA else defaultUa
+                            webViewRef?.reload()
+                            Toast.makeText(
+                                context,
+                                if (isDesktopMode) "Режим ПК включён" else "Мобильный режим",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isDesktopMode) Icons.Rounded.Computer else Icons.Rounded.PhoneAndroid,
+                            contentDescription = "Режим ПК",
+                            tint = Color.White,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = if (isDesktopMode) "ПК" else "Моб",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            if (progress in 1..99) {
+                Spacer(Modifier.height(4.dp))
+                LinearProgressIndicator(
+                    progress = { progress / 100f },
+                    modifier = Modifier
+                        .width(180.dp)
+                        .height(2.dp)
+                        .clip(RoundedCornerShape(1.dp)),
+                    color = MiuixBlue,
+                    trackColor = MiuixBlack
+                )
+            }
+        }
+
+        // 3. Floating Miuix Bottom Pill Dock (transparent backdrop, no black strip)
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MiuixBlack)
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MiuixCard)
+                    .border(1.dp, MiuixBorder, RoundedCornerShape(24.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(MiuixCard)
-                        .border(1.dp, MiuixBorder, RoundedCornerShape(24.dp))
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Pill Search Bar Row + Gemini button on the bottom-left
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        colors = listOf(MiuixBlue, Color(0xFF7B61FF))
-                                    )
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(MiuixBlue, Color(0xFF7B61FF))
                                 )
-                                .clickable { showGeminiSheet = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.AutoAwesome,
-                                contentDescription = "Gemini AI",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
                             )
-                        }
-
-                        // Pill Search / URL Field
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(MiuixPill)
-                                .padding(horizontal = 16.dp),
-                            contentAlignment = Alignment.CenterStart
-                        ) {
-                            BasicTextField(
-                                value = urlText,
-                                onValueChange = { urlText = it },
-                                singleLine = true,
-                                textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
-                                cursorBrush = SolidColor(MiuixBlue),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-                                keyboardActions = KeyboardActions(onGo = { navigateTo(urlText) }),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-
-                        IconButton(
-                            onClick = { webViewRef?.reload() },
-                            modifier = Modifier.size(38.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Refresh,
-                                contentDescription = "Обновить",
-                                tint = Color.White,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                            .clickable { showGeminiSheet = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = "Gemini AI",
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
 
-                    // Bottom Miuix Segmented Controls: Back | Translate | Auto-Translate
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MiuixPill)
+                            .padding(horizontal = 14.dp),
+                        contentAlignment = Alignment.CenterStart
                     ) {
-                        IconButton(
-                            onClick = { webViewRef?.goBack() },
-                            enabled = canGoBack,
-                            modifier = Modifier.size(34.dp)
+                        BasicTextField(
+                            value = urlText,
+                            onValueChange = { urlText = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                            cursorBrush = SolidColor(MiuixBlue),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                            keyboardActions = KeyboardActions(onGo = { navigateTo(urlText) }),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
+                    IconButton(
+                        onClick = { webViewRef?.reload() },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.Refresh,
+                            contentDescription = "Обновить",
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    IconButton(
+                        onClick = { webViewRef?.goBack() },
+                        enabled = canGoBack,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            Icons.Rounded.ArrowBack,
+                            contentDescription = "Назад",
+                            tint = if (canGoBack) Color.White else Color(0xFF555558),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (isTranslating) MiuixBlue else MiuixPill)
+                                .clickable { translateCurrentPage() }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
                         ) {
-                            Icon(
-                                Icons.Rounded.ArrowBack,
-                                contentDescription = "Назад",
-                                tint = if (canGoBack) Color.White else Color(0xFF555558),
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Translate,
+                                    contentDescription = "Перевести",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = if (isTranslating) "Перевод..." else "Перевести",
+                                    color = Color.White,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                         }
 
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(if (isTranslating) MiuixBlue else MiuixPill)
-                                    .clickable { translateCurrentPage() }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Translate,
-                                        contentDescription = "Перевести",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                    Text(
-                                        text = if (isTranslating) "Перевод..." else "Перевести",
-                                        color = Color.White,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Medium
-                                    )
+                            Text(
+                                text = "Авто",
+                                color = Color(0xFF8E8E93),
+                                fontSize = 11.sp
+                            )
+                            Switch(
+                                checked = autoTranslate,
+                                onCheckedChange = {
+                                    autoTranslate = it
+                                    GeminiHelper.setAutoTranslate(context, it)
+                                    if (it) translateCurrentPage()
                                 }
-                            }
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "Авто",
-                                    color = Color(0xFF8E8E93),
-                                    fontSize = 11.sp
-                                )
-                                Switch(
-                                    checked = autoTranslate,
-                                    onCheckedChange = {
-                                        autoTranslate = it
-                                        GeminiHelper.setAutoTranslate(context, it)
-                                        if (it) translateCurrentPage()
-                                    }
-                                )
-                            }
+                            )
                         }
                     }
                 }
             }
-        }
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        defaultUa = settings.userAgentString
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.databaseEnabled = true
-                        settings.cacheMode = WebSettings.LOAD_DEFAULT
-                        settings.builtInZoomControls = true
-                        settings.displayZoomControls = false
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
-
-                        webViewClient = object : WebViewClient() {
-                            override fun shouldInterceptRequest(
-                                view: WebView?,
-                                request: WebResourceRequest?
-                            ): WebResourceResponse? {
-                                if (isBlockedHost(request?.url?.host)) {
-                                    return WebResourceResponse(
-                                        "text/plain",
-                                        "utf-8",
-                                        ByteArrayInputStream(ByteArray(0))
-                                    )
-                                }
-                                return super.shouldInterceptRequest(view, request)
-                            }
-
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView?,
-                                request: WebResourceRequest?
-                            ): Boolean = false
-
-                            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                if (url != null) urlText = url
-                                canGoBack = view?.canGoBack() == true
-                            }
-
-                            override fun onPageFinished(view: WebView?, url: String?) {
-                                canGoBack = view?.canGoBack() == true
-                                if (autoTranslate) {
-                                    translateCurrentPage()
-                                }
-                            }
-                        }
-
-                        webChromeClient = object : WebChromeClient() {
-                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                progress = newProgress
-                            }
-                        }
-
-                        loadUrl(urlText)
-                        webViewRef = this
-                    }
-                }
-            )
         }
     }
 
@@ -619,7 +570,7 @@ fun GeminiAssistantSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = MiuixCard,
+        containerColor = Color(0xFF1C1C1E),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
