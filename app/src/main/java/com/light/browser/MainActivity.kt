@@ -403,6 +403,16 @@ fun MiuixSidebarBrowser() {
                         }
                     }
 
+                    // Sleek vertical white swipe-right handle for Gemini AI
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height(92.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(palette.text.copy(alpha = 0.75f))
+                            .clickable { showGeminiScreen = true }
+                    )
+
                     // Bottom Controls (Search, Copy Link T1, Back, Three Dots ⋮)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -649,11 +659,11 @@ fun MiuixSidebarBrowser() {
                         )
                     }
 
-                    // Bottom-Right Battery Indicator Pill (moved down as requested)
+                    // Bottom-Center Battery Indicator Pill
                     Row(
                         modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .padding(end = 10.dp, bottom = 10.dp)
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 8.dp)
                             .clip(RoundedCornerShape(999.dp))
                             .background(Color(0xD91A1A1D))
                             .border(1.dp, Color(0xFF3A3A40), RoundedCornerShape(999.dp))
@@ -922,27 +932,27 @@ fun FullScreenGeminiScreen(
     val context = LocalContext.current
     var apiKey by remember { mutableStateOf(GeminiHelper.getApiKey(context)) }
     var selectedModel by remember { mutableStateOf(GeminiHelper.getModel(context)) }
-    var showKeyField by remember { mutableStateOf(apiKey.isBlank()) }
+    var showKeyDialog by remember { mutableStateOf(false) }
     var showModelMenu by remember { mutableStateOf(false) }
     var promptText by remember { mutableStateOf("") }
-    var messages by remember { mutableStateOf(listOf("Привет! Выберите модель, спросите что угодно или переведите сайт.")) }
+    var messages by remember { mutableStateOf(listOf(false to "Привет! Выберите модель, спросите что угодно или переведите сайт.")) }
     var isLoading by remember { mutableStateOf(false) }
 
     fun sendQuery(text: String) {
         val key = apiKey.trim()
         if (key.isEmpty()) {
-            showKeyField = true
+            showKeyDialog = true
             Toast.makeText(context, "Сначала вставьте Gemini API ключ", Toast.LENGTH_SHORT).show()
             return
         }
         val clean = text.trim()
         if (clean.isEmpty() || isLoading) return
         isLoading = true
-        messages = messages + "Вы: $clean"
+        messages = messages + (true to clean)
         GeminiHelper.askGemini(context, key, clean) { res ->
             isLoading = false
             val reply = res.getOrElse { "Ошибка: ${it.message}" }
-            messages = messages + "Gemini ($selectedModel):\n$reply"
+            messages = messages + (false to reply)
         }
     }
 
@@ -950,7 +960,7 @@ fun FullScreenGeminiScreen(
         containerColor = palette.bg,
         topBar = {
             TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.rail),
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.bg),
                 navigationIcon = {
                     IconButton(onClick = onClose) {
                         Icon(Icons.Rounded.ArrowBack, contentDescription = "Закрыть", tint = palette.text)
@@ -966,7 +976,7 @@ fun FullScreenGeminiScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showKeyField = !showKeyField }) {
+                    IconButton(onClick = { showKeyDialog = true }) {
                         Icon(Icons.Rounded.Key, contentDescription = "API ключ", tint = palette.text)
                     }
                 }
@@ -978,32 +988,53 @@ fun FullScreenGeminiScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .imePadding()
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (showKeyField) {
-                OutlinedTextField(
-                    value = apiKey,
-                    onValueChange = {
-                        apiKey = it
-                        GeminiHelper.saveApiKey(context, it)
-                    },
-                    label = { Text("Gemini API Key (aistudio.google.com)") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
+            // Clean open chat area without surrounding dark container
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                messages.forEach { (isUser, msg) ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .widthIn(max = 300.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(if (isUser) accentColor else palette.rail)
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = msg,
+                                color = if (isUser) Color.White else palette.text,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp
+                            )
+                        }
+                    }
+                }
+                if (isLoading) {
+                    Text("Печатает ($selectedModel)...", color = accentColor, fontSize = 13.sp)
+                }
             }
 
+            // Chips moved to bottom right above input bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Box {
                     AssistChip(
                         onClick = { showModelMenu = true },
-                        label = { Text(selectedModel) }
+                        label = { Text(selectedModel, fontSize = 12.sp) }
                     )
                     DropdownMenu(
                         expanded = showModelMenu,
@@ -1023,36 +1054,12 @@ fun FullScreenGeminiScreen(
                 }
                 AssistChip(
                     onClick = { sendQuery("Кратко расскажи на русском, что это за сайт: $currentUrl") },
-                    label = { Text("О странице") }
+                    label = { Text("О странице", fontSize = 12.sp) }
                 )
                 AssistChip(
                     onClick = onTranslatePage,
-                    label = { Text("EN → RU") }
+                    label = { Text("EN → RU", fontSize = 12.sp) }
                 )
-            }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(palette.rail)
-                    .verticalScroll(rememberScrollState())
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                messages.forEach { msg ->
-                    Text(
-                        text = msg,
-                        color = palette.text,
-                        fontSize = 14.sp,
-                        lineHeight = 20.sp
-                    )
-                    HorizontalDivider(color = palette.capsule)
-                }
-                if (isLoading) {
-                    Text("Печатает ($selectedModel)...", color = accentColor, fontSize = 13.sp)
-                }
             }
 
             Row(
@@ -1081,5 +1088,39 @@ fun FullScreenGeminiScreen(
                 }
             }
         }
+    }
+
+    if (showKeyDialog) {
+        var tempKey by remember { mutableStateOf(apiKey) }
+        AlertDialog(
+            onDismissRequest = { showKeyDialog = false },
+            title = { Text("Gemini API Key") },
+            text = {
+                OutlinedTextField(
+                    value = tempKey,
+                    onValueChange = { tempKey = it },
+                    label = { Text("Вставьте ключ (aistudio.google.com)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    apiKey = tempKey.trim()
+                    GeminiHelper.saveApiKey(context, apiKey)
+                    showKeyDialog = false
+                    Toast.makeText(context, "Ключ сохранён", Toast.LENGTH_SHORT).show()
+                }) {
+                    Text("Сохранить")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showKeyDialog = false }) {
+                    Text("Отмена")
+                }
+            }
+        )
     }
 }
