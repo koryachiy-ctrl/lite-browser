@@ -34,6 +34,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -715,6 +716,21 @@ fun MiuixSidebarBrowser() {
                     palette = palette,
                     accentColor = accentColor,
                     currentUrl = urlText,
+                    onExtractPageText = { cb ->
+                        val wv = webViewRef
+                        if (wv == null) {
+                            cb("")
+                        } else {
+                            wv.evaluateJavascript("(document.body && document.body.innerText ? document.body.innerText.slice(0, 3500) : '')") { raw ->
+                                val clean = try {
+                                    org.json.JSONTokener(raw ?: """").nextValue().toString()
+                                } catch (_: Exception) {
+                                    ""
+                                }
+                                cb(clean)
+                            }
+                        }
+                    },
                     onTranslatePage = {
                         showGeminiScreen = false
                         translateCurrentPage()
@@ -926,16 +942,20 @@ fun FullScreenGeminiScreen(
     palette: BrowserThemePalette,
     accentColor: Color,
     currentUrl: String,
+    onExtractPageText: ((String) -> Unit) -> Unit,
     onTranslatePage: () -> Unit,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
     var apiKey by remember { mutableStateOf(GeminiHelper.getApiKey(context)) }
     var selectedModel by remember { mutableStateOf(GeminiHelper.getModel(context)) }
+    var selectedAgent by remember { mutableStateOf(GeminiHelper.getAgent(context)) }
     var showKeyDialog by remember { mutableStateOf(false) }
     var showModelMenu by remember { mutableStateOf(false) }
     var promptText by remember { mutableStateOf("") }
-    var messages by remember { mutableStateOf(listOf(false to "Привет! Выберите модель, спросите что угодно или переведите сайт.")) }
+    var messages by remember {
+        mutableStateOf(listOf(false to "Выберите агента сверху, модель снизу или спросите что угодно."))
+    }
     var isLoading by remember { mutableStateOf(false) }
 
     fun sendQuery(text: String) {
@@ -949,7 +969,7 @@ fun FullScreenGeminiScreen(
         if (clean.isEmpty() || isLoading) return
         isLoading = true
         messages = messages + (true to clean)
-        GeminiHelper.askGemini(context, key, clean) { res ->
+        GeminiHelper.askGemini(context, key, clean, useSelectedAgent = true) { res ->
             isLoading = false
             val reply = res.getOrElse { "Ошибка: ${it.message}" }
             messages = messages + (false to reply)
@@ -972,7 +992,7 @@ fun FullScreenGeminiScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accentColor)
-                        Text("Gemini AI", color = palette.text, fontWeight = FontWeight.SemiBold)
+                        Text(selectedAgent.title, color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
                     }
                 },
                 actions = {
@@ -988,10 +1008,39 @@ fun FullScreenGeminiScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .imePadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Clean open chat area without surrounding dark container
+            // Horizontal AI Agents Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                GeminiHelper.AGENTS.forEach { agent ->
+                    val active = agent.id == selectedAgent.id
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (active) accentColor else palette.rail)
+                            .clickable {
+                                selectedAgent = agent
+                                GeminiHelper.setAgent(context, agent.id)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = agent.title,
+                            color = if (active) Color.White else palette.text,
+                            fontSize = 12.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            // Clean open chat area
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -1021,11 +1070,11 @@ fun FullScreenGeminiScreen(
                     }
                 }
                 if (isLoading) {
-                    Text("Печатает ($selectedModel)...", color = accentColor, fontSize = 13.sp)
+                    Text("${selectedAgent.title} думает ($selectedModel)...", color = accentColor, fontSize = 13.sp)
                 }
             }
 
-            // Chips moved to bottom right above input bar
+            // Bottom chips right above input bar
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1053,7 +1102,16 @@ fun FullScreenGeminiScreen(
                     }
                 }
                 AssistChip(
-                    onClick = { sendQuery("Кратко расскажи на русском, что это за сайт: $currentUrl") },
+                    onClick = {
+                        onExtractPageText { pageBody ->
+                            val q = if (pageBody.isNotBlank()) {
+                                "Проанализируй эту страницу ($currentUrl) и выдели главное:\n\n$pageBody"
+                            } else {
+                                "Кратко расскажи на русском, что это за сайт: $currentUrl"
+                            }
+                            sendQuery(q)
+                        }
+                    },
                     label = { Text("О странице", fontSize = 12.sp) }
                 )
                 AssistChip(
@@ -1070,7 +1128,7 @@ fun FullScreenGeminiScreen(
                 OutlinedTextField(
                     value = promptText,
                     onValueChange = { promptText = it },
-                    placeholder = { Text("Спросить Gemini...") },
+                    placeholder = { Text("Спросить агента...") },
                     singleLine = true,
                     shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.weight(1f)

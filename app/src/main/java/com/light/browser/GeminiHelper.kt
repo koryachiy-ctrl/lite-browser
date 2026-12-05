@@ -9,19 +9,61 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 
+data class AiAgent(
+    val id: String,
+    val title: String,
+    val systemPrompt: String
+)
+
 object GeminiHelper {
     private const val PREF = "miuix_browser_prefs"
     private const val KEY_API = "gemini_api_key"
     private const val KEY_MODEL = "gemini_model"
+    private const val KEY_AGENT = "gemini_agent"
     private const val KEY_AUTO_TRANSLATE = "auto_translate"
     private const val KEY_THEME_IDX = "theme_idx"
     private const val KEY_ACCENT_IDX = "accent_idx"
 
     val MODELS = listOf(
-        "gemini-2.5-flash" to "Gemini 2.5 Flash (Быстрая)",
-        "gemini-2.5-pro" to "Gemini 2.5 Pro (Умная)",
-        "gemini-2.0-flash" to "Gemini 2.0 Flash",
-        "gemini-1.5-flash" to "Gemini 1.5 Flash"
+        "gemini-3.5-flash" to "Gemini 3.5 Flash",
+        "gemini-3.5-flash-lite" to "Gemini 3.5 Flash-Lite (Самая быстрая)",
+        "gemini-3.6-flash" to "Gemini 3.6 Flash",
+        "gemini-3.8-flash" to "Gemini 3.8 Flash",
+        "gemini-4-hydrogen" to "Gemini 4 Hydrogen",
+        "gemini-2.5-flash" to "Gemini 2.5 Flash"
+    )
+
+    val AGENTS = listOf(
+        AiAgent(
+            id = "general",
+            title = "🤖 Универсал",
+            systemPrompt = "Ты умный и лаконичный помощник в мобильном браузере. Отвечай чётко на русском языке."
+        ),
+        AiAgent(
+            id = "analyst",
+            title = "🔍 Аналитик сайтов",
+            systemPrompt = "Ты агент-аналитик веб-страниц. Выделяй главное, плюсы, минусы, риски и полезную суть сайта короткими пунктами на русском."
+        ),
+        AiAgent(
+            id = "coder",
+            title = "💻 Кодер / IT",
+            systemPrompt = "Ты опытный разработчик (Android, Kotlin, Python, Termux, Git). Давай точный рабочий код и короткие понятные пояснения."
+        ),
+        AiAgent(
+            id = "translator",
+            title = "🌐 Переводчик Pro",
+            systemPrompt = "Ты профессиональный переводчик. Переводи естественно на русский язык, объясняя сложные термины или сленг если нужно."
+        ),
+        AiAgent(
+            id = "writer",
+            title = "✍️ Редактор",
+            systemPrompt = "Ты мастер текста. Помогай писать, переписывать и улучшать сообщения, посты и письма в нужном тоне."
+        ),
+        AiAgent(
+            id = "teacher",
+            title = "🎓 Учитель",
+            systemPrompt = "Ты терпеливый преподаватель. Объясняй сложные темы простыми словами с понятными примерами."
+        )
     )
 
     fun getApiKey(context: Context): String =
@@ -34,11 +76,22 @@ object GeminiHelper {
 
     fun getModel(context: Context): String =
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
-            .getString(KEY_MODEL, "gemini-2.5-flash") ?: "gemini-2.5-flash"
+            .getString(KEY_MODEL, "gemini-3.5-flash") ?: "gemini-3.5-flash"
 
     fun setModel(context: Context, model: String) {
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
             .edit().putString(KEY_MODEL, model).apply()
+    }
+
+    fun getAgent(context: Context): AiAgent {
+        val id = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .getString(KEY_AGENT, "general") ?: "general"
+        return AGENTS.firstOrNull { it.id == id } ?: AGENTS[0]
+    }
+
+    fun setAgent(context: Context, id: String) {
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit().putString(KEY_AGENT, id).apply()
     }
 
     fun getAutoTranslate(context: Context): Boolean =
@@ -69,9 +122,11 @@ object GeminiHelper {
         context: Context,
         apiKey: String,
         prompt: String,
+        useSelectedAgent: Boolean = true,
         onResult: (Result<String>) -> Unit
     ) {
         val modelId = getModel(context)
+        val agent = getAgent(context)
         val mainHandler = Handler(Looper.getMainLooper())
         Thread {
             try {
@@ -88,6 +143,15 @@ object GeminiHelper {
                 }
 
                 val payload = JSONObject().apply {
+                    if (useSelectedAgent) {
+                        put(
+                            "systemInstruction",
+                            JSONObject().put(
+                                "parts",
+                                JSONArray().put(JSONObject().put("text", agent.systemPrompt))
+                            )
+                        )
+                    }
                     put(
                         "contents",
                         JSONArray().put(
