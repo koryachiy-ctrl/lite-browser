@@ -20,6 +20,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,7 +49,6 @@ import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
@@ -183,9 +191,8 @@ fun MiuixSidebarBrowser() {
 
     var showSearchDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
-    var showSettingsDialog by remember { mutableStateOf(false) }
-    var showThemesDialog by remember { mutableStateOf(false) }
-    var showGeminiSheet by remember { mutableStateOf(false) }
+    var showSettingsScreen by remember { mutableStateOf(false) }
+    var showGeminiScreen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -220,7 +227,7 @@ fun MiuixSidebarBrowser() {
         val key = GeminiHelper.getApiKey(context)
         if (key.isBlank()) {
             Toast.makeText(context, "Укажите Gemini API ключ (свайп вправо)", Toast.LENGTH_SHORT).show()
-            showGeminiSheet = true
+            showGeminiScreen = true
             return
         }
         if (isTranslating) return
@@ -297,383 +304,451 @@ fun MiuixSidebarBrowser() {
         }
     }
 
-    BackHandler(enabled = canGoBack) {
-        webViewRef?.goBack()
+    BackHandler(enabled = showGeminiScreen || showSettingsScreen || canGoBack) {
+        when {
+            showGeminiScreen -> showGeminiScreen = false
+            showSettingsScreen -> showSettingsScreen = false
+            canGoBack -> webViewRef?.goBack()
+        }
     }
 
     MaterialTheme(colorScheme = colorScheme) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(palette.bg)
                 .navigationBarsPadding()
         ) {
-            // 1. Left Vertical Sidebar (Swipe right on sidebar opens Gemini AI!)
-            Column(
-                modifier = Modifier
-                    .width(56.dp)
-                    .fillMaxHeight()
-                    .background(palette.rail)
-                    .pointerInput(Unit) {
-                        var totalDrag = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = { totalDrag = 0f },
-                            onHorizontalDrag = { _, dragAmount ->
-                                totalDrag += dragAmount
-                                if (totalDrag > 48f) {
-                                    totalDrag = -9999f
-                                    showGeminiSheet = true
-                                }
-                            }
-                        )
-                    }
-                    .padding(vertical = 10.dp, horizontal = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween
-            ) {
-                // Top Capsule (T3 = Tabs)
+            Row(modifier = Modifier.fillMaxSize()) {
+                // 1. Left Vertical Sidebar (Swipe right on sidebar opens full-screen AI)
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(palette.capsule)
-                        .padding(vertical = 6.dp, horizontal = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    tabs.forEachIndexed { idx, tab ->
-                        val selected = idx == activeTabIndex
-                        Box(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) accentColor else palette.bg.copy(alpha = 0.45f))
-                                .clickable {
-                                    activeTabIndex = idx
-                                    urlText = tab.url
-                                    webViewRef?.loadUrl(tab.url)
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "${idx + 1}",
-                                color = if (selected) Color.White else palette.text,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.bg.copy(alpha = 0.3f))
-                            .clickable {
-                                if (tabs.size < 6) {
-                                    val newTab = BrowserTab(id = nextTabId++, title = "G", url = "https://www.google.com")
-                                    tabs.add(newTab)
-                                    activeTabIndex = tabs.lastIndex
-                                    urlText = newTab.url
-                                    webViewRef?.loadUrl(newTab.url)
-                                } else {
-                                    Toast.makeText(context, "Максимум 6 вкладок", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.Add,
-                            contentDescription = "Новая вкладка",
-                            tint = palette.text,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                // Bottom Controls (Search, Copy Link T1, Back, Three Dots ⋮)
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(24.dp))
-                            .background(palette.capsule)
-                            .padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        IconButton(
-                            onClick = { showSearchDialog = true },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.Search,
-                                contentDescription = "Поиск / Ссылка",
-                                tint = palette.text,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        // T1 = Copy site URL
-                        IconButton(
-                            onClick = { copyCurrentUrl() },
-                            modifier = Modifier.size(34.dp)
-                        ) {
-                            Icon(
-                                Icons.Rounded.ContentCopy,
-                                contentDescription = "Копировать ссылку",
-                                tint = palette.text,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
-                    // Round Back button
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(CircleShape)
-                            .background(palette.capsule)
-                            .clickable(enabled = canGoBack) { webViewRef?.goBack() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.ArrowBack,
-                            contentDescription = "Назад",
-                            tint = if (canGoBack) palette.text else palette.text.copy(alpha = 0.35f),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-
-                    // Three dots menu ⋮ (Translate EN->RU, Refresh, PC Mode, Settings -> Themes, Close tab)
-                    Box(
-                        modifier = Modifier
-                            .width(40.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(palette.capsule)
-                            .clickable { showMoreMenu = true }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            Icons.Rounded.MoreVert,
-                            contentDescription = "Меню",
-                            tint = palette.text,
-                            modifier = Modifier.size(20.dp)
-                        )
-
-                        DropdownMenu(
-                            expanded = showMoreMenu,
-                            onDismissRequest = { showMoreMenu = false }
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("Перевод (EN → RU)") },
-                                leadingIcon = { Icon(Icons.Rounded.Translate, contentDescription = null) },
-                                onClick = {
-                                    showMoreMenu = false
-                                    translateCurrentPage()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Обновить страницу") },
-                                leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
-                                onClick = {
-                                    showMoreMenu = false
-                                    webViewRef?.reload()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(if (isDesktopMode) "Мобильный режим" else "Режим ПК") },
-                                leadingIcon = {
-                                    Icon(
-                                        if (isDesktopMode) Icons.Rounded.PhoneAndroid else Icons.Rounded.Computer,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    isDesktopMode = !isDesktopMode
-                                    webViewRef?.settings?.userAgentString =
-                                        if (isDesktopMode) DESKTOP_UA else defaultUa
-                                    webViewRef?.reload()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Настройки") },
-                                leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
-                                onClick = {
-                                    showMoreMenu = false
-                                    showSettingsDialog = true
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Открыть Gemini AI ✨") },
-                                leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
-                                onClick = {
-                                    showMoreMenu = false
-                                    showGeminiSheet = true
-                                }
-                            )
-                            if (tabs.size > 1) {
-                                DropdownMenuItem(
-                                    text = { Text("Закрыть вкладку") },
-                                    leadingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) },
-                                    onClick = {
-                                        showMoreMenu = false
-                                        tabs.removeAt(activeTabIndex)
-                                        if (activeTabIndex >= tabs.size) {
-                                            activeTabIndex = tabs.lastIndex
-                                        }
-                                        val cur = tabs[activeTabIndex]
-                                        urlText = cur.url
-                                        webViewRef?.loadUrl(cur.url)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // 2. Main Fullscreen WebView + Top-Right Battery Indicator Pill + Left-Edge Swipe Handle
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .background(palette.bg)
-            ) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            defaultUa = settings.userAgentString
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.databaseEnabled = true
-                            settings.cacheMode = WebSettings.LOAD_DEFAULT
-                            settings.builtInZoomControls = true
-                            settings.displayZoomControls = false
-                            settings.useWideViewPort = true
-                            settings.loadWithOverviewMode = true
-
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldInterceptRequest(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): WebResourceResponse? {
-                                    if (isBlockedHost(request?.url?.host)) {
-                                        return WebResourceResponse(
-                                            "text/plain",
-                                            "utf-8",
-                                            ByteArrayInputStream(ByteArray(0))
-                                        )
-                                    }
-                                    return super.shouldInterceptRequest(view, request)
-                                }
-
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): Boolean = false
-
-                                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                                    if (url != null) {
-                                        urlText = url
-                                        tabs[activeTabIndex] = tabs[activeTabIndex].copy(url = url)
-                                    }
-                                    canGoBack = view?.canGoBack() == true
-                                }
-
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    canGoBack = view?.canGoBack() == true
-                                    if (autoTranslate) {
-                                        translateCurrentPage()
-                                    }
-                                }
-                            }
-
-                            webChromeClient = object : WebChromeClient() {
-                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                    progress = newProgress
-                                }
-                            }
-
-                            loadUrl(activeTab.url)
-                            webViewRef = this
-                        }
-                    }
-                )
-
-                // Invisible 18dp left-edge swipe zone to swipe right -> opens Gemini AI
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .width(18.dp)
+                        .width(56.dp)
                         .fillMaxHeight()
+                        .background(palette.rail)
                         .pointerInput(Unit) {
                             var totalDrag = 0f
                             detectHorizontalDragGestures(
                                 onDragStart = { totalDrag = 0f },
                                 onHorizontalDrag = { _, dragAmount ->
                                     totalDrag += dragAmount
-                                    if (totalDrag > 42f) {
+                                    if (totalDrag > 48f) {
                                         totalDrag = -9999f
-                                        showGeminiSheet = true
+                                        showGeminiScreen = true
                                     }
                                 }
                             )
                         }
-                )
-
-                if (progress in 1..99) {
-                    LinearProgressIndicator(
-                        progress = { progress / 100f },
+                        .padding(vertical = 10.dp, horizontal = 6.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween
+                ) {
+                    // Top Capsule (T3 = Tabs)
+                    Column(
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .height(2.dp),
-                        color = accentColor,
-                        trackColor = Color.Transparent
-                    )
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(palette.capsule)
+                            .padding(vertical = 6.dp, horizontal = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        tabs.forEachIndexed { idx, tab ->
+                            val selected = idx == activeTabIndex
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) accentColor else palette.bg.copy(alpha = 0.45f))
+                                    .clickable {
+                                        activeTabIndex = idx
+                                        urlText = tab.url
+                                        webViewRef?.loadUrl(tab.url)
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "${idx + 1}",
+                                    color = if (selected) Color.White else palette.text,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.bg.copy(alpha = 0.3f))
+                                .clickable {
+                                    if (tabs.size < 6) {
+                                        val newTab = BrowserTab(id = nextTabId++, title = "G", url = "https://www.google.com")
+                                        tabs.add(newTab)
+                                        activeTabIndex = tabs.lastIndex
+                                        urlText = newTab.url
+                                        webViewRef?.loadUrl(newTab.url)
+                                    } else {
+                                        Toast.makeText(context, "Максимум 6 вкладок", Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.Add,
+                                contentDescription = "Новая вкладка",
+                                tint = palette.text,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+
+                    // Bottom Controls (Search, Copy Link T1, Back, Three Dots ⋮)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(palette.capsule)
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            IconButton(
+                                onClick = { showSearchDialog = true },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Search,
+                                    contentDescription = "Поиск / Ссылка",
+                                    tint = palette.text,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { copyCurrentUrl() },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    Icons.Rounded.ContentCopy,
+                                    contentDescription = "Копировать ссылку",
+                                    tint = palette.text,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(palette.capsule)
+                                .clickable(enabled = canGoBack) { webViewRef?.goBack() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.ArrowBack,
+                                contentDescription = "Назад",
+                                tint = if (canGoBack) palette.text else palette.text.copy(alpha = 0.35f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .width(40.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(palette.capsule)
+                                .clickable { showMoreMenu = true }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                Icons.Rounded.MoreVert,
+                                contentDescription = "Меню",
+                                tint = palette.text,
+                                modifier = Modifier.size(20.dp)
+                            )
+
+                            DropdownMenu(
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("Перевод (EN → RU)") },
+                                    leadingIcon = { Icon(Icons.Rounded.Translate, contentDescription = null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        translateCurrentPage()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Обновить страницу") },
+                                    leadingIcon = { Icon(Icons.Rounded.Refresh, contentDescription = null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        webViewRef?.reload()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(if (isDesktopMode) "Мобильный режим" else "Режим ПК") },
+                                    leadingIcon = {
+                                        Icon(
+                                            if (isDesktopMode) Icons.Rounded.PhoneAndroid else Icons.Rounded.Computer,
+                                            contentDescription = null
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        isDesktopMode = !isDesktopMode
+                                        webViewRef?.settings?.userAgentString =
+                                            if (isDesktopMode) DESKTOP_UA else defaultUa
+                                        webViewRef?.reload()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Настройки") },
+                                    leadingIcon = { Icon(Icons.Rounded.Settings, contentDescription = null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showSettingsScreen = true
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Открыть Gemini AI ✨") },
+                                    leadingIcon = { Icon(Icons.Rounded.AutoAwesome, contentDescription = null) },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showGeminiScreen = true
+                                    }
+                                )
+                                if (tabs.size > 1) {
+                                    DropdownMenuItem(
+                                        text = { Text("Закрыть вкладку") },
+                                        leadingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            tabs.removeAt(activeTabIndex)
+                                            if (activeTabIndex >= tabs.size) {
+                                                activeTabIndex = tabs.lastIndex
+                                            }
+                                            val cur = tabs[activeTabIndex]
+                                            urlText = cur.url
+                                            webViewRef?.loadUrl(cur.url)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
 
-                // Top-Right Battery Indicator Pill (like reference 17401/17402)
-                Row(
+                // 2. Main Fullscreen WebView + Bottom Battery Pill
+                Box(
                     modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 8.dp, end = 10.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xD91A1A1D))
-                        .border(1.dp, Color(0xFF3A3A40), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .background(palette.bg)
                 ) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                defaultUa = settings.userAgentString
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.databaseEnabled = true
+                                settings.cacheMode = WebSettings.LOAD_DEFAULT
+                                settings.builtInZoomControls = true
+                                settings.displayZoomControls = false
+                                settings.useWideViewPort = true
+                                settings.loadWithOverviewMode = true
+
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldInterceptRequest(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): WebResourceResponse? {
+                                        if (isBlockedHost(request?.url?.host)) {
+                                            return WebResourceResponse(
+                                                "text/plain",
+                                                "utf-8",
+                                                ByteArrayInputStream(ByteArray(0))
+                                            )
+                                        }
+                                        return super.shouldInterceptRequest(view, request)
+                                    }
+
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): Boolean = false
+
+                                    override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                                        if (url != null) {
+                                            urlText = url
+                                            tabs[activeTabIndex] = tabs[activeTabIndex].copy(url = url)
+                                        }
+                                        canGoBack = view?.canGoBack() == true
+                                    }
+
+                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                        canGoBack = view?.canGoBack() == true
+                                        if (autoTranslate) {
+                                            translateCurrentPage()
+                                        }
+                                    }
+                                }
+
+                                webChromeClient = object : WebChromeClient() {
+                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                        progress = newProgress
+                                    }
+                                }
+
+                                loadUrl(activeTab.url)
+                                webViewRef = this
+                            }
+                        }
+                    )
+
+                    // Left-edge swipe right -> opens full-screen AI chat
                     Box(
                         modifier = Modifier
-                            .width(46.dp)
-                            .height(5.dp)
+                            .align(Alignment.CenterStart)
+                            .width(18.dp)
+                            .fillMaxHeight()
+                            .pointerInput(Unit) {
+                                var totalDrag = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { totalDrag = 0f },
+                                    onHorizontalDrag = { _, dragAmount ->
+                                        totalDrag += dragAmount
+                                        if (totalDrag > 42f) {
+                                            totalDrag = -9999f
+                                            showGeminiScreen = true
+                                        }
+                                    }
+                                )
+                            }
+                    )
+
+                    if (progress in 1..99) {
+                        LinearProgressIndicator(
+                            progress = { progress / 100f },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(2.dp),
+                            color = accentColor,
+                            trackColor = Color.Transparent
+                        )
+                    }
+
+                    // Bottom-Right Battery Indicator Pill (moved down as requested)
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 10.dp, bottom = 10.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(Color(0xFF3A3A40))
+                            .background(Color(0xD91A1A1D))
+                            .border(1.dp, Color(0xFF3A3A40), RoundedCornerShape(999.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth((batteryPct.coerceIn(0, 100)) / 100f)
+                                .width(46.dp)
+                                .height(5.dp)
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(if (isCharging) Color(0xFF00E676) else Color(0xFFFF3B7F))
+                                .background(Color(0xFF3A3A40))
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .fillMaxWidth((batteryPct.coerceIn(0, 100)) / 100f)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (isCharging) Color(0xFF00E676) else Color(0xFFFF3B7F))
+                            )
+                        }
+                        Text(
+                            text = if (isCharging) "$batteryPct%⚡" else "$batteryPct%",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
                         )
                     }
-                    Text(
-                        text = if (isCharging) "$batteryPct%⚡" else "$batteryPct%",
-                        color = Color.White,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold
-                    )
                 }
+            }
+
+            // 3. Fullscreen Gemini AI Chat with smooth gentle spring animation
+            AnimatedVisibility(
+                visible = showGeminiScreen,
+                enter = slideInHorizontally(
+                    initialOffsetX = { -it },
+                    animationSpec = spring(
+                        dampingRatio = 0.78f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(),
+                exit = slideOutHorizontally(
+                    targetOffsetX = { -it },
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                ) + fadeOut()
+            ) {
+                FullScreenGeminiScreen(
+                    palette = palette,
+                    accentColor = accentColor,
+                    currentUrl = urlText,
+                    onTranslatePage = {
+                        showGeminiScreen = false
+                        translateCurrentPage()
+                    },
+                    onClose = { showGeminiScreen = false }
+                )
+            }
+
+            // 4. Fullscreen Settings + Themes Screen with smooth spring animation
+            AnimatedVisibility(
+                visible = showSettingsScreen,
+                enter = slideInVertically(
+                    initialOffsetY = { it / 2 },
+                    animationSpec = spring(
+                        dampingRatio = 0.80f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                ) + fadeIn(),
+                exit = slideOutVertically(
+                    targetOffsetY = { it },
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium)
+                ) + fadeOut()
+            ) {
+                FullScreenSettings(
+                    palette = palette,
+                    accentColor = accentColor,
+                    themeIdx = themeIdx,
+                    accentIdx = accentIdx,
+                    autoTranslate = autoTranslate,
+                    onThemeChange = {
+                        themeIdx = it
+                        GeminiHelper.setThemeIndex(context, it)
+                    },
+                    onAccentChange = {
+                        accentIdx = it
+                        GeminiHelper.setAccentIndex(context, it)
+                    },
+                    onAutoTranslateChange = {
+                        autoTranslate = it
+                        GeminiHelper.setAutoTranslate(context, it)
+                        if (it) translateCurrentPage()
+                    },
+                    onClose = { showSettingsScreen = false }
+                )
             }
         }
 
@@ -711,143 +786,138 @@ fun MiuixSidebarBrowser() {
                 }
             )
         }
+    }
+}
 
-        // Settings -> Themes
-        if (showSettingsDialog) {
-            AlertDialog(
-                onDismissRequest = { showSettingsDialog = false },
-                title = { Text("Настройки") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ListItem(
-                            headlineContent = { Text("Темы") },
-                            supportingContent = { Text("Цвет браузера и акцента") },
-                            leadingContent = { Icon(Icons.Rounded.Palette, contentDescription = null) },
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    showSettingsDialog = false
-                                    showThemesDialog = true
-                                }
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("Автоперевод (EN → RU)")
-                            Switch(
-                                checked = autoTranslate,
-                                onCheckedChange = {
-                                    autoTranslate = it
-                                    GeminiHelper.setAutoTranslate(context, it)
-                                    if (it) translateCurrentPage()
-                                }
-                            )
-                        }
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FullScreenSettings(
+    palette: BrowserThemePalette,
+    accentColor: Color,
+    themeIdx: Int,
+    accentIdx: Int,
+    autoTranslate: Boolean,
+    onThemeChange: (Int) -> Unit,
+    onAccentChange: (Int) -> Unit,
+    onAutoTranslateChange: (Boolean) -> Unit,
+    onClose: () -> Unit
+) {
+    Scaffold(
+        containerColor = palette.bg,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.rail),
+                navigationIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Назад", tint = palette.text)
                     }
                 },
-                confirmButton = {
-                    TextButton(onClick = { showSettingsDialog = false }) {
-                        Text("Готово")
-                    }
+                title = {
+                    Text("Настройки и Темы", color = palette.text, fontWeight = FontWeight.SemiBold)
                 }
             )
         }
-
-        if (showThemesDialog) {
-            AlertDialog(
-                onDismissRequest = { showThemesDialog = false },
-                title = { Text("Темы браузера") },
-                text = {
-                    Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Miuix Themes Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(palette.rail)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("Темы оформления", color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                THEME_PALETTES.forEachIndexed { idx, p ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onThemeChange(idx) }
+                            .padding(vertical = 8.dp, horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text("Фон и панель:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        THEME_PALETTES.forEachIndexed { idx, p ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        themeIdx = idx
-                                        GeminiHelper.setThemeIndex(context, idx)
-                                    }
-                                    .padding(vertical = 6.dp, horizontal = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                RadioButton(selected = themeIdx == idx, onClick = {
-                                    themeIdx = idx
-                                    GeminiHelper.setThemeIndex(context, idx)
-                                })
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(p.bg)
-                                        .border(1.dp, Color.Gray, CircleShape)
-                                )
-                                Text(p.name, fontSize = 14.sp)
-                            }
-                        }
-
-                        HorizontalDivider()
-                        Text("Акцентный цвет:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            ACCENT_COLORS.forEachIndexed { idx, (_, col) ->
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(col)
-                                        .border(
-                                            width = if (accentIdx == idx) 3.dp else 1.dp,
-                                            color = if (accentIdx == idx) Color.White else Color.Transparent,
-                                            shape = CircleShape
-                                        )
-                                        .clickable {
-                                            accentIdx = idx
-                                            GeminiHelper.setAccentIndex(context, idx)
-                                        }
-                                )
-                            }
-                        }
-                    }
-                },
-                confirmButton = {
-                    Button(onClick = { showThemesDialog = false }) {
-                        Text("Применить")
+                        RadioButton(selected = themeIdx == idx, onClick = { onThemeChange(idx) })
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(p.bg)
+                                .border(1.dp, Color.Gray, CircleShape)
+                        )
+                        Text(p.name, color = palette.text, fontSize = 15.sp)
                     }
                 }
-            )
-        }
+            }
 
-        if (showGeminiSheet) {
-            GeminiAssistantSheet(
-                currentUrl = urlText,
-                accentColor = accentColor,
-                onTranslatePage = {
-                    showGeminiSheet = false
-                    translateCurrentPage()
-                },
-                onDismiss = { showGeminiSheet = false }
-            )
+            // Accent Color Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(palette.rail)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Акцентный цвет", color = palette.text, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    ACCENT_COLORS.forEachIndexed { idx, (_, col) ->
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(col)
+                                .border(
+                                    width = if (accentIdx == idx) 3.dp else 0.dp,
+                                    color = if (accentIdx == idx) Color.White else Color.Transparent,
+                                    shape = CircleShape
+                                )
+                                .clickable { onAccentChange(idx) }
+                        )
+                    }
+                }
+            }
+
+            // Translation Card
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(palette.rail)
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Автоперевод (EN → RU)", color = palette.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    Text("Переводить страницы автоматически через Gemini", color = Color(0xFF8E8E93), fontSize = 12.sp)
+                }
+                Switch(checked = autoTranslate, onCheckedChange = onAutoTranslateChange)
+            }
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GeminiAssistantSheet(
-    currentUrl: String,
+fun FullScreenGeminiScreen(
+    palette: BrowserThemePalette,
     accentColor: Color,
+    currentUrl: String,
     onTranslatePage: () -> Unit,
-    onDismiss: () -> Unit
+    onClose: () -> Unit
 ) {
     val context = LocalContext.current
     var apiKey by remember { mutableStateOf(GeminiHelper.getApiKey(context)) }
@@ -855,7 +925,7 @@ fun GeminiAssistantSheet(
     var showKeyField by remember { mutableStateOf(apiKey.isBlank()) }
     var showModelMenu by remember { mutableStateOf(false) }
     var promptText by remember { mutableStateOf("") }
-    var replyText by remember { mutableStateOf("Спросите что угодно, выберите модель ИИ или переведите страницу.") }
+    var messages by remember { mutableStateOf(listOf("Привет! Выберите модель, спросите что угодно или переведите сайт.")) }
     var isLoading by remember { mutableStateOf(false) }
 
     fun sendQuery(text: String) {
@@ -868,40 +938,49 @@ fun GeminiAssistantSheet(
         val clean = text.trim()
         if (clean.isEmpty() || isLoading) return
         isLoading = true
-        replyText = "Думаю ($selectedModel)..."
+        messages = messages + "Вы: $clean"
         GeminiHelper.askGemini(context, key, clean) { res ->
             isLoading = false
-            replyText = res.getOrElse { "Ошибка: ${it.message}" }
+            val reply = res.getOrElse { "Ошибка: ${it.message}" }
+            messages = messages + "Gemini ($selectedModel):\n$reply"
         }
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-    ) {
+    Scaffold(
+        containerColor = palette.bg,
+        topBar = {
+            TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = palette.rail),
+                navigationIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Rounded.ArrowBack, contentDescription = "Закрыть", tint = palette.text)
+                    }
+                },
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accentColor)
+                        Text("Gemini AI", color = palette.text, fontWeight = FontWeight.SemiBold)
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showKeyField = !showKeyField }) {
+                        Icon(Icons.Rounded.Key, contentDescription = "API ключ", tint = palette.text)
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxSize()
+                .padding(innerPadding)
+                .imePadding()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = accentColor)
-                    Text("Gemini AI", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                }
-                IconButton(onClick = { showKeyField = !showKeyField }) {
-                    Icon(Icons.Rounded.Key, contentDescription = "API ключ")
-                }
-            }
-
             if (showKeyField) {
                 OutlinedTextField(
                     value = apiKey,
@@ -917,11 +996,9 @@ fun GeminiAssistantSheet(
                 )
             }
 
-            // Model selector + quick chips
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box {
                     AssistChip(
@@ -950,24 +1027,32 @@ fun GeminiAssistantSheet(
                 )
                 AssistChip(
                     onClick = onTranslatePage,
-                    label = { Text("Перевод") }
+                    label = { Text("EN → RU") }
                 )
             }
 
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                tonalElevation = 2.dp,
+            Column(
                 modifier = Modifier
+                    .weight(1f)
                     .fillMaxWidth()
-                    .heightIn(min = 110.dp, max = 260.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(palette.rail)
+                    .verticalScroll(rememberScrollState())
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = replyText,
-                    fontSize = 14.sp,
-                    modifier = Modifier
-                        .verticalScroll(rememberScrollState())
-                        .padding(14.dp)
-                )
+                messages.forEach { msg ->
+                    Text(
+                        text = msg,
+                        color = palette.text,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
+                    )
+                    HorizontalDivider(color = palette.capsule)
+                }
+                if (isLoading) {
+                    Text("Печатает ($selectedModel)...", color = accentColor, fontSize = 13.sp)
+                }
             }
 
             Row(
@@ -995,8 +1080,6 @@ fun GeminiAssistantSheet(
                     Icon(Icons.Rounded.Send, contentDescription = "Отправить")
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
         }
     }
 }
