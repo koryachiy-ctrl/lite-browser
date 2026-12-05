@@ -723,7 +723,7 @@ fun MiuixSidebarBrowser() {
                         } else {
                             wv.evaluateJavascript("(document.body && document.body.innerText ? document.body.innerText.slice(0, 3500) : '')") { raw ->
                                 val clean = try {
-                                    org.json.JSONTokener(raw ?: """").nextValue().toString()
+                                    org.json.JSONTokener(raw ?: "\"\"").nextValue().toString()
                                 } catch (_: Exception) {
                                     ""
                                 }
