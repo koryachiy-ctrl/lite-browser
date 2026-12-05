@@ -10,8 +10,9 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object GeminiHelper {
-    private const val PREF = "hyperlite_prefs"
+    private const val PREF = "miuix_browser_prefs"
     private const val KEY_API = "gemini_api_key"
+    private const val KEY_AUTO_TRANSLATE = "auto_translate"
 
     fun getApiKey(context: Context): String =
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(KEY_API, "") ?: ""
@@ -20,6 +21,16 @@ object GeminiHelper {
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_API, key.trim())
+            .apply()
+    }
+
+    fun getAutoTranslate(context: Context): Boolean =
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(KEY_AUTO_TRANSLATE, false)
+
+    fun setAutoTranslate(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_AUTO_TRANSLATE, value)
             .apply()
     }
 
@@ -38,7 +49,7 @@ object GeminiHelper {
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 10000
-                    readTimeout = 20000
+                    readTimeout = 25000
                     doOutput = true
                     setRequestProperty("Content-Type", "application/json; charset=UTF-8")
                 }

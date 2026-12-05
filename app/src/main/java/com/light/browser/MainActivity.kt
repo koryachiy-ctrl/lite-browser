@@ -1,11 +1,8 @@
 package com.light.browser
 
 import android.annotation.SuppressLint
-import android.app.ActivityManager
-import android.content.Context
 import android.graphics.Bitmap
 import android.os.Bundle
-import android.os.Process
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -20,7 +17,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,12 +28,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CleaningServices
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.ImageNotSupported
+import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Send
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,43 +48,45 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import org.json.JSONArray
 import java.io.ByteArrayInputStream
+import java.net.URI
 import java.net.URLEncoder
-import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            HyperOsTheme {
-                HyperLiteBrowser()
+            MiuixTheme {
+                MiuixBrowserScreen()
             }
         }
     }
 }
 
+private val MiuixBlack = Color(0xFF000000)
+private val MiuixCard = Color(0xFF1C1C1E)
+private val MiuixPill = Color(0xFF2C2C2E)
+private val MiuixBlue = Color(0xFF3482FF)
+private val MiuixBorder = Color(0xFF2E2E32)
+
 @Composable
-fun HyperOsTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
-    val scheme = if (dark) {
-        darkColorScheme(
-            primary = Color(0xFF3482FF),
-            surface = Color(0xFF121318),
-            surfaceContainer = Color(0xFF1B1D24),
-            background = Color(0xFF0E0F13)
-        )
-    } else {
-        lightColorScheme(
-            primary = Color(0xFF2272FF),
-            surface = Color(0xFFF6F7FB),
-            surfaceContainer = Color(0xFFFFFFFF),
-            background = Color(0xFFF2F4F8)
-        )
-    }
+fun MiuixTheme(content: @Composable () -> Unit) {
+    val scheme = darkColorScheme(
+        primary = MiuixBlue,
+        onPrimary = Color.White,
+        surface = MiuixBlack,
+        surfaceContainer = MiuixCard,
+        surfaceContainerHigh = MiuixPill,
+        background = MiuixBlack,
+        onSurface = Color.White,
+        onSurfaceVariant = Color(0xFF8E8E93)
+    )
     MaterialTheme(colorScheme = scheme, content = content)
 }
 
@@ -98,9 +97,7 @@ private val AD_HOSTS = setOf(
     "google-analytics.com",
     "googletagmanager.com",
     "mc.yandex.ru",
-    "an.yandex.ru",
-    "ads.vk.com",
-    "facebook.net"
+    "an.yandex.ru"
 )
 
 private fun isBlockedHost(host: String?): Boolean {
@@ -109,36 +106,42 @@ private fun isBlockedHost(host: String?): Boolean {
     return AD_HOSTS.any { lower == it || lower.endsWith(".$it") }
 }
 
-private fun readAppRamMb(context: Context): Int {
+private fun extractDomain(url: String): String {
     return try {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val info = am.getProcessMemoryInfo(intArrayOf(Process.myPid()))
-        if (info.isNotEmpty()) info[0].totalPss / 1024 else 0
+        val host = URI(url).host ?: return url
+        host.removePrefix("www.")
     } catch (_: Exception) {
-        0
+        url
     }
 }
 
+private const val DESKTOP_UA =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun HyperLiteBrowser() {
+fun MiuixBrowserScreen() {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
-    val dark = isSystemInDarkTheme()
 
-    var urlText by remember { mutableStateOf("https://lite.duckduckgo.com/lite/") }
+    var urlText by remember { mutableStateOf("https://www.google.com") }
     var progress by remember { mutableIntStateOf(100) }
     var canGoBack by remember { mutableStateOf(false) }
-    var loadImages by remember { mutableStateOf(true) }
-    var ramMb by remember { mutableIntStateOf(readAppRamMb(context)) }
+    var isDesktopMode by remember { mutableStateOf(false) }
+    var autoTranslate by remember { mutableStateOf(GeminiHelper.getAutoTranslate(context)) }
+    var isTranslating by remember { mutableStateOf(false) }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var defaultUa by remember { mutableStateOf("") }
     var showGeminiSheet by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        while (true) {
-            ramMb = readAppRamMb(context)
-            delay(2500L)
-        }
+    val quickSites = remember {
+        listOf(
+            "Google" to "https://www.google.com",
+            "YouTube" to "https://m.youtube.com",
+            "4PDA" to "https://4pda.to",
+            "GitHub" to "https://github.com",
+            "Wikipedia" to "https://ru.wikipedia.org"
+        )
     }
 
     fun navigateTo(raw: String) {
@@ -147,68 +150,243 @@ fun HyperLiteBrowser() {
         val target = when {
             trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
             trimmed.contains(".") && !trimmed.contains(" ") -> "https://$trimmed"
-            else -> "https://lite.duckduckgo.com/lite/?q=" + URLEncoder.encode(trimmed, "UTF-8")
+            else -> "https://www.google.com/search?q=" + URLEncoder.encode(trimmed, "UTF-8")
         }
         urlText = target
         webViewRef?.loadUrl(target)
         focusManager.clearFocus()
     }
 
+    fun translateCurrentPage() {
+        val wv = webViewRef ?: return
+        val key = GeminiHelper.getApiKey(context)
+        if (key.isBlank()) {
+            Toast.makeText(context, "Укажите Gemini API ключ в меню ✨", Toast.LENGTH_SHORT).show()
+            showGeminiSheet = true
+            return
+        }
+        if (isTranslating) return
+        isTranslating = true
+
+        val extractJs = """
+            (function() {
+                var els = document.querySelectorAll('h1,h2,h3,h4,p,li');
+                var arr = [];
+                window.__miuixNodes = [];
+                for (var i = 0; i < els.length && arr.length < 35; i++) {
+                    var t = (els[i].innerText || '').trim();
+                    if (t.length > 3 && t.length < 350 && els[i].children.length < 3) {
+                        window.__miuixNodes.push(els[i]);
+                        arr.push(t);
+                    }
+                }
+                return JSON.stringify(arr);
+            })();
+        """.trimIndent()
+
+        wv.evaluateJavascript(extractJs) { rawResult ->
+            try {
+                val cleaned = rawResult?.trim() ?: "[]"
+                val unescaped = if (cleaned.startsWith("\"") && cleaned.endsWith("\"")) {
+                    org.json.JSONTokener(cleaned).nextValue().toString()
+                } else {
+                    cleaned
+                }
+                val jsonArr = JSONArray(unescaped)
+                if (jsonArr.length() == 0) {
+                    isTranslating = false
+                    return@evaluateJavascript
+                }
+                val sb = StringBuilder()
+                for (i in 0 until jsonArr.length()) {
+                    sb.append(i).append("|||").append(jsonArr.getString(i).replace("\n", " ")).append("\n")
+                }
+                val prompt = "Переведи эти строки на русский язык. Сохраняй точный формат `номер|||перевод` для каждой строки, ничего лишнего не добавляй:\n$sb"
+                GeminiHelper.askGemini(key, prompt) { res ->
+                    isTranslating = false
+                    res.onSuccess { translated ->
+                        val map = mutableMapOf<Int, String>()
+                        translated.lines().forEach { line ->
+                            val parts = line.split("|||", limit = 2)
+                            if (parts.size == 2) {
+                                val idx = parts[0].trim().toIntOrNull()
+                                if (idx != null) map[idx] = parts[1].trim()
+                            }
+                        }
+                        val applyArr = JSONArray()
+                        for (i in 0 until jsonArr.length()) {
+                            applyArr.put(map[i] ?: "")
+                        }
+                        val applyJs = """
+                            (function() {
+                                var tr = $applyArr;
+                                var nodes = window.__miuixNodes || [];
+                                for (var i = 0; i < nodes.length && i < tr.length; i++) {
+                                    if (tr[i]) nodes[i].innerText = tr[i];
+                                }
+                            })();
+                        """.trimIndent()
+                        wv.evaluateJavascript(applyJs, null)
+                        Toast.makeText(context, "Страница переведена ✨", Toast.LENGTH_SHORT).show()
+                    }.onFailure {
+                        Toast.makeText(context, "Ошибка перевода: ${it.message}", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            } catch (_: Exception) {
+                isTranslating = false
+            }
+        }
+    }
+
     BackHandler(enabled = canGoBack) {
         webViewRef?.goBack()
     }
 
-    val dockBg = if (dark) Color(0xEE1A1C23) else Color(0xEEF7F8FC)
-    val dockBorder = if (dark) Color(0x28FFFFFF) else Color(0x1E000000)
-    val pillBg = if (dark) Color(0xFF262933) else Color(0xFFE9EDF5)
-
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = {
-            // HyperOS 1-3 Floating Squircle Bottom Dock
+        containerColor = MiuixBlack,
+        topBar = {
+            // Top HyperIsland-style URL Pill + Quick Sites Pill Row
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .imePadding()
-                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                    .background(MiuixBlack)
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                // Top URL / Mode Pill
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MiuixCard)
+                            .border(1.dp, MiuixBorder, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = extractDomain(urlText),
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.widthIn(max = 180.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(if (isDesktopMode) MiuixBlue else MiuixPill)
+                                .clickable {
+                                    isDesktopMode = !isDesktopMode
+                                    webViewRef?.settings?.userAgentString =
+                                        if (isDesktopMode) DESKTOP_UA else defaultUa
+                                    webViewRef?.reload()
+                                    Toast.makeText(
+                                        context,
+                                        if (isDesktopMode) "Режим ПК включён" else "Мобильный режим",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isDesktopMode) Icons.Rounded.Computer else Icons.Rounded.PhoneAndroid,
+                                    contentDescription = "Режим ПК",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = if (isDesktopMode) "ПК" else "Моб",
+                                    color = Color.White,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Quick Sites Pill Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    quickSites.forEach { (label, siteUrl) ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(MiuixCard)
+                                .border(1.dp, MiuixBorder, RoundedCornerShape(999.dp))
+                                .clickable { navigateTo(siteUrl) }
+                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = Color(0xFFD0D4DC),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
                 if (progress in 1..99) {
                     LinearProgressIndicator(
                         progress = { progress / 100f },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp)
                             .height(2.dp)
                             .clip(RoundedCornerShape(1.dp)),
-                        color = Color(0xFF3482FF)
+                        color = MiuixBlue,
+                        trackColor = MiuixCard
                     )
-                    Spacer(Modifier.height(4.dp))
                 }
-
+            }
+        },
+        bottomBar = {
+            // Miuix Bottom Card with Pill Search Bar + Gemini in bottom-left
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MiuixBlack)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(26.dp))
-                        .background(dockBg)
-                        .border(1.dp, dockBorder, RoundedCornerShape(26.dp))
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(MiuixCard)
+                        .border(1.dp, MiuixBorder, RoundedCornerShape(24.dp))
                         .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Bottom Dock Row 1: Gemini button (bottom-left) + Squircle Address Bar + Refresh
+                    // Pill Search Bar Row + Gemini button on the bottom-left
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Bottom-left Gemini AI button (HyperOS squircle glow)
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
-                                .clip(RoundedCornerShape(14.dp))
+                                .clip(RoundedCornerShape(999.dp))
                                 .background(
                                     Brush.linearGradient(
-                                        colors = listOf(Color(0xFF3482FF), Color(0xFF7B61FF))
+                                        colors = listOf(MiuixBlue, Color(0xFF7B61FF))
                                     )
                                 )
                                 .clickable { showGeminiSheet = true },
@@ -222,25 +400,22 @@ fun HyperLiteBrowser() {
                             )
                         }
 
-                        // HyperOS Squircle URL/Search Bar
+                        // Pill Search / URL Field
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(40.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(pillBg)
-                                .padding(horizontal = 14.dp),
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(MiuixPill)
+                                .padding(horizontal = 16.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             BasicTextField(
                                 value = urlText,
                                 onValueChange = { urlText = it },
                                 singleLine = true,
-                                textStyle = TextStyle(
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontSize = 13.sp
-                                ),
-                                cursorBrush = SolidColor(Color(0xFF3482FF)),
+                                textStyle = TextStyle(color = Color.White, fontSize = 13.sp),
+                                cursorBrush = SolidColor(MiuixBlue),
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                                 keyboardActions = KeyboardActions(onGo = { navigateTo(urlText) }),
                                 modifier = Modifier.fillMaxWidth()
@@ -254,81 +429,80 @@ fun HyperLiteBrowser() {
                             Icon(
                                 Icons.Rounded.Refresh,
                                 contentDescription = "Обновить",
-                                tint = MaterialTheme.colorScheme.onSurface,
+                                tint = Color.White,
                                 modifier = Modifier.size(20.dp)
                             )
                         }
                     }
 
-                    // Bottom Dock Row 2: Back, Images Eco, Clean RAM, Live RAM MB
+                    // Bottom Miuix Segmented Controls: Back | Translate | Auto-Translate
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        IconButton(
+                            onClick = { webViewRef?.goBack() },
+                            enabled = canGoBack,
+                            modifier = Modifier.size(34.dp)
                         ) {
-                            IconButton(
-                                onClick = { webViewRef?.goBack() },
-                                enabled = canGoBack,
-                                modifier = Modifier.size(32.dp)
+                            Icon(
+                                Icons.Rounded.ArrowBack,
+                                contentDescription = "Назад",
+                                tint = if (canGoBack) Color.White else Color(0xFF555558),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (isTranslating) MiuixBlue else MiuixPill)
+                                    .clickable { translateCurrentPage() }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
                             ) {
-                                Icon(
-                                    Icons.Rounded.ArrowBack,
-                                    contentDescription = "Назад",
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Translate,
+                                        contentDescription = "Перевести",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (isTranslating) "Перевод..." else "Перевести",
+                                        color = Color.White,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
                             }
 
-                            IconButton(
-                                onClick = {
-                                    loadImages = !loadImages
-                                    webViewRef?.settings?.loadsImagesAutomatically = loadImages
-                                    webViewRef?.settings?.blockNetworkImage = !loadImages
-                                    Toast.makeText(
-                                        context,
-                                        if (loadImages) "Картинки включены" else "Картинки выключены (Эко ОЗУ)",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                },
-                                modifier = Modifier.size(32.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    imageVector = if (loadImages) Icons.Rounded.Image else Icons.Rounded.ImageNotSupported,
-                                    contentDescription = "Картинки",
-                                    tint = if (loadImages) MaterialTheme.colorScheme.onSurface else Color(0xFF3482FF),
-                                    modifier = Modifier.size(18.dp)
+                                Text(
+                                    text = "Авто",
+                                    color = Color(0xFF8E8E93),
+                                    fontSize = 11.sp
                                 )
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    webViewRef?.clearCache(true)
-                                    webViewRef?.clearHistory()
-                                    System.gc()
-                                    ramMb = readAppRamMb(context)
-                                    Toast.makeText(context, "Очищено • $ramMb МБ", Toast.LENGTH_SHORT).show()
-                                },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    Icons.Rounded.CleaningServices,
-                                    contentDescription = "Очистить ОЗУ",
-                                    modifier = Modifier.size(18.dp)
+                                Switch(
+                                    checked = autoTranslate,
+                                    onCheckedChange = {
+                                        autoTranslate = it
+                                        GeminiHelper.setAutoTranslate(context, it)
+                                        if (it) translateCurrentPage()
+                                    }
                                 )
                             }
                         }
-
-                        Text(
-                            text = "HyperLite • ОЗУ: $ramMb МБ",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Medium,
-                            color = Color(0xFF3482FF)
-                        )
                     }
                 }
             }
@@ -337,20 +511,17 @@ fun HyperLiteBrowser() {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .padding(bottom = innerPadding.calculateBottomPadding())
+                .padding(innerPadding)
         ) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        defaultUa = settings.userAgentString
                         settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = false
-                        settings.databaseEnabled = false
-                        settings.cacheMode = WebSettings.LOAD_NO_CACHE
-                        settings.loadsImagesAutomatically = loadImages
-                        settings.blockNetworkImage = !loadImages
-                        settings.setGeolocationEnabled(false)
+                        settings.domStorageEnabled = true
+                        settings.databaseEnabled = true
+                        settings.cacheMode = WebSettings.LOAD_DEFAULT
                         settings.builtInZoomControls = true
                         settings.displayZoomControls = false
                         settings.useWideViewPort = true
@@ -383,6 +554,9 @@ fun HyperLiteBrowser() {
 
                             override fun onPageFinished(view: WebView?, url: String?) {
                                 canGoBack = view?.canGoBack() == true
+                                if (autoTranslate) {
+                                    translateCurrentPage()
+                                }
                             }
                         }
 
@@ -403,6 +577,10 @@ fun HyperLiteBrowser() {
     if (showGeminiSheet) {
         GeminiAssistantSheet(
             currentUrl = urlText,
+            onTranslatePage = {
+                showGeminiSheet = false
+                translateCurrentPage()
+            },
             onDismiss = { showGeminiSheet = false }
         )
     }
@@ -412,13 +590,14 @@ fun HyperLiteBrowser() {
 @Composable
 fun GeminiAssistantSheet(
     currentUrl: String,
+    onTranslatePage: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     var apiKey by remember { mutableStateOf(GeminiHelper.getApiKey(context)) }
     var showKeyField by remember { mutableStateOf(apiKey.isBlank()) }
     var promptText by remember { mutableStateOf("") }
-    var replyText by remember { mutableStateOf("Спросите что угодно или нажмите «О странице».") }
+    var replyText by remember { mutableStateOf("Спросите что угодно, переведите страницу или узнайте о сайте.") }
     var isLoading by remember { mutableStateOf(false) }
 
     fun sendQuery(text: String) {
@@ -440,6 +619,7 @@ fun GeminiAssistantSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        containerColor = MiuixCard,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -457,11 +637,7 @@ fun GeminiAssistantSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = Color(0xFF3482FF)
-                    )
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = MiuixBlue)
                     Text("Gemini AI", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
                 }
                 IconButton(onClick = { showKeyField = !showKeyField }) {
@@ -479,21 +655,25 @@ fun GeminiAssistantSheet(
                     label = { Text("Gemini API Key (aistudio.google.com)") },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AssistChip(
-                    onClick = { sendQuery("Кратко расскажи на русском, что это за сайт и чем он полезен: $currentUrl") },
+                    onClick = { sendQuery("Кратко расскажи на русском, что это за сайт: $currentUrl") },
                     label = { Text("О странице") }
+                )
+                AssistChip(
+                    onClick = onTranslatePage,
+                    label = { Text("Перевести сайт") }
                 )
             }
 
             Surface(
                 shape = RoundedCornerShape(20.dp),
-                tonalElevation = 2.dp,
+                color = MiuixPill,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 110.dp, max = 260.dp)
@@ -501,6 +681,7 @@ fun GeminiAssistantSheet(
                 Text(
                     text = replyText,
                     fontSize = 14.sp,
+                    color = Color.White,
                     modifier = Modifier
                         .verticalScroll(rememberScrollState())
                         .padding(14.dp)
@@ -517,7 +698,7 @@ fun GeminiAssistantSheet(
                     onValueChange = { promptText = it },
                     placeholder = { Text("Спросить Gemini...") },
                     singleLine = true,
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(999.dp),
                     modifier = Modifier.weight(1f)
                 )
                 FilledIconButton(
@@ -527,7 +708,7 @@ fun GeminiAssistantSheet(
                         sendQuery(q)
                     },
                     enabled = !isLoading,
-                    shape = RoundedCornerShape(16.dp)
+                    shape = RoundedCornerShape(999.dp)
                 ) {
                     Icon(Icons.Rounded.Send, contentDescription = "Отправить")
                 }

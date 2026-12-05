@@ -12,8 +12,8 @@ android {
         applicationId = "com.light.browser"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1-HyperOS"
+        versionCode = 3
+        versionName = "2.0-Miuix"
     }
 
     buildTypes {
